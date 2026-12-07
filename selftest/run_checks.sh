@@ -14,8 +14,8 @@ cd "$(dirname "$0")/.." || exit 1
 echo "== [1/3] Flask 服务测试 =="
 PYTHONPATH="${PYTHONPATH:-}:$(pwd)" python3 -m unittest tests.test_server -v || exit 1
 
-echo "== [2/3] WAV 编解码/拼接单元测试 =="
-node --test tests/wav.test.mjs || exit 1
+echo "== [2/3] WAV / 合并代际单元测试 =="
+node --test tests/*.test.mjs || exit 1
 
 echo "== [3/3] 浏览器端到端测试 =="
 HAS_PW=0

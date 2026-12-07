@@ -94,8 +94,23 @@
         <button id="btnClearDiscarded" class="btn btn-link" type="button" hidden>清空已弃用记录</button>
       </div>
 
-      <div class="player-box">
+      <div class="player-box" id="playerBox" data-merge-state="empty">
+        <div class="merge-head">
+          <span class="merge-seq-badge" id="mergeSegBadge" hidden>
+            <span class="merge-seq-caption">本版 WAV 包含段号</span>
+            <strong class="merge-seq-numbers" id="mergeSegNumbers">—</strong>
+          </span>
+          <span class="merge-version" id="mergeVersion"></span>
+        </div>
+
         <audio id="mergedPlayer" class="merged-player" controls preload="metadata" hidden></audio>
+
+        <div class="merge-status-line" id="mergeStatusLine" aria-live="polite">
+          <span class="spinner spinner-sm" id="mergeSpinner" aria-hidden="true" hidden></span>
+          <span class="merge-status-text" id="mergeStatusText">正在初始化整场合成…</span>
+          <button id="btnMergeRetry" class="btn btn-link merge-retry" type="button" hidden>重新合成整场</button>
+        </div>
+
         <div class="export-row">
           <a id="btnDownload" class="btn btn-primary" download="口述访谈整场.wav" hidden>
             <span aria-hidden="true">⬇</span> 下载整场 WAV（与回听同一份）

@@ -24,9 +24,15 @@ async function waitEval(page, fn, label, timeout = 20000) {
   throw new Error(`等待超时：${label}`);
 }
 
+const pyPath = [
+  process.env.PYTHONPATH || '',
+  ROOT,
+  '/tmp/pylibs/usr/lib/python3/dist-packages',
+  '/tmp/pyuser/lib/python3.11/site-packages',
+].filter(Boolean).join(':');
 const server = spawn('python3', ['-m', 'gunicorn', 'app.server:app', '-b', `127.0.0.1:${PORT}`, '--workers', '1', '--threads', '2'], {
   cwd: ROOT,
-  env: { ...process.env, PYTHONPATH: '/tmp/pyuser/lib/python3.11/site-packages:/workspace', PYTHONUSERBASE: '/tmp/pyuser' },
+  env: { ...process.env, PYTHONPATH: pyPath, PYTHONUSERBASE: '/tmp/pyuser' },
   stdio: 'ignore',
 });
 process.on('exit', () => server.kill('SIGKILL'));
@@ -99,6 +105,7 @@ await page.click('#btnStopKeep');
 await page.waitForSelector('.seg-card[data-seq="2"][data-status="review"]');
 await page.click('.seg-card[data-seq="2"] [data-action="keep"]');
 await waitEval(page, () => window.ORAL.state().merged !== null, 'merged');
+await waitEval(page, () => document.getElementById('mergeSegNumbers').textContent === '1、2', 'badge 1、2');
 await sleep(600);
 await page.screenshot({ path: path.join(ART, '04-saved-session.png'), fullPage: true });
 
@@ -107,6 +114,7 @@ await page.reload({ waitUntil: 'domcontentloaded' });
 await waitEval(page, () => Boolean(window.ORAL), 'ORAL reload');
 await page.waitForSelector('#restoreBanner:not([hidden])');
 await waitEval(page, () => window.ORAL.state().segments.filter((s) => s.status === 'saved').length === 2, 'restored2');
+await waitEval(page, () => document.getElementById('mergeSegNumbers').textContent === '1、2', '刷新后 badge 1、2');
 await sleep(600);
 await page.screenshot({ path: path.join(ART, '05-after-refresh.png'), fullPage: true });
 

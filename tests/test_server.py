@@ -28,6 +28,12 @@ class ServerTests(unittest.TestCase):
             "下载整场 WAV",
             "segmentList",
             "capBadge",
+            "playerBox",
+            "mergeSegBadge",
+            "mergeSegNumbers",
+            "mergeStatusLine",
+            "mergeStatusText",
+            "btnMergeRetry",
         ]:
             self.assertIn(marker, html, f"页面缺少关键元素：{marker}")
 
@@ -43,6 +49,8 @@ class ServerTests(unittest.TestCase):
             "/static/js/wav.js",
             "/static/js/idb-store.js",
             "/static/js/recorder.js",
+            "/static/js/merge-coordinator.js",
+            "/static/js/merge-control.js",
         ]:
             resp = self.client.get(path)
             self.assertEqual(resp.status_code, 200, path)

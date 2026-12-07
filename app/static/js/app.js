@@ -7,6 +7,8 @@ import {
   storageFault,
   describeStorageError,
 } from './idb-store.js';
+import { MergeCoordinator } from './merge-coordinator.js';
+import { mergeControl } from './merge-control.js';
 import {
   concatWavBlobs,
   inspectWavBlob,
@@ -41,8 +43,17 @@ class RecorderApp {
     this.busyText = '正在处理…';
     this.timerHandle = null;
 
-    this.mergedBlob = null;
-    this.mergedUrl = null;
+    /**
+     * 整场 WAV 代际调度器：每次保存/重试触发一个合成代际，
+     * 只有最新一代的成功结果能提交；旧稿迟到的文件/报错一律隔离。
+     */
+    this.merge = new MergeCoordinator({
+      runMerge: (job) => this.runSessionMerge(job),
+      onCommit: (version) => this.commitMergedVersion(version),
+      onChange: () => this.renderMergePanel(),
+    });
+    /** 当前已提交成品的 ObjectURL（播放器与下载锚共用；切换时才释放旧 URL） */
+    this.readyUrl = null;
 
     this.capability = { ok: false, perm: 'unknown', problems: [], audioInputCount: null };
     this.toastHandle = null;
@@ -65,8 +76,16 @@ class RecorderApp {
       storageWarning: $('storageWarning'),
       sessionStats: $('sessionStats'),
       btnClearDiscarded: $('btnClearDiscarded'),
+      playerBox: $('playerBox'),
       mergedPlayer: $('mergedPlayer'),
       btnDownload: $('btnDownload'),
+      mergeSegBadge: $('mergeSegBadge'),
+      mergeSegNumbers: $('mergeSegNumbers'),
+      mergeVersion: $('mergeVersion'),
+      mergeStatusLine: $('mergeStatusLine'),
+      mergeSpinner: $('mergeSpinner'),
+      mergeStatusText: $('mergeStatusText'),
+      btnMergeRetry: $('btnMergeRetry'),
       mergeInfo: $('mergeInfo'),
       segmentList: $('segmentList'),
       emptyList: $('emptyList'),
@@ -79,14 +98,25 @@ class RecorderApp {
     await this.checkCapabilities();
     await this.restoreFromBrowser();
     this.render();
-    await this.rebuildMerged();
+    this.renderMergePanel();
+    // 首场合成在后台进行，不阻塞 ORAL 句柄暴露与页面交互
+    this.requestMerge();
 
     // 暴露最小调试/自测句柄（默认不影响任何真实流程）
     window.ORAL = {
-      version: '1.0.0',
+      version: '1.1.0',
       state: () => this.debugState(),
       armSaveFault: () => storageFault.arm(true),
       disarmSaveFault: () => storageFault.arm(false),
+      // 整场合成乱序/失败注入接缝（详见 merge-control.js）
+      mergeArm: (cfg) => mergeControl.arm(cfg),
+      mergeReset: () => mergeControl.reset(),
+      mergeResolve: (gen) => mergeControl.resolve(gen),
+      mergeReject: (gen, message) => mergeControl.reject(gen, message),
+      mergeReleaseAll: () => mergeControl.releaseAll(),
+      mergeGates: () => mergeControl.gateGens(),
+      mergeEvents: () => mergeControl.events(),
+      mergeRetry: () => this.requestMerge(),
       fireLateCallback: (seq) => {
         const cap = this.captures.get(Number(seq));
         if (!cap) return null;
@@ -176,10 +206,17 @@ class RecorderApp {
     this.els.btnStopKeep.addEventListener('click', () => this.onStopToReview());
     this.els.btnStopDiscard.addEventListener('click', () => this.onStopAndDiscard());
     this.els.btnClearDiscarded.addEventListener('click', () => this.clearDiscarded());
+    this.els.btnMergeRetry.addEventListener('click', () => {
+      this.toast('正在重新合成整场 WAV…');
+      this.requestMerge();
+    });
 
-    this.els.btnDownload.addEventListener('click', () => {
-      if (this.mergedBlob) {
-        this.els.btnDownload.setAttribute('download', `口述访谈整场_${timestampStamp()}.wav`);
+    // 下载锚的 href 始终指向“当前已提交版本”的 Blob URL（在 commitMergedVersion 切换）；
+    // 这里仅做无成品时的防御，文件名在版本切换时按版本时间戳写好。
+    this.els.btnDownload.addEventListener('click', (event) => {
+      if (!this.merge.current || !this.readyUrl) {
+        event.preventDefault();
+        this.toast('首场整场 WAV 尚未生成成功，请稍候或查看合成状态', 'error');
       }
     });
 
@@ -372,14 +409,14 @@ class RecorderApp {
       rec.savedAt = Date.now();
       rec.restored = false;
       this.render();
-      await this.rebuildMerged();
-      this.toast(`第 ${rec.seq} 段已确认并保存到本机浏览器`);
+      // 合成在后台按代际调度：不等待、不阻塞访员继续录音/保留/重试
+      this.requestMerge();
+      this.toast(`第 ${rec.seq} 段已确认并保存到本机浏览器，整场 WAV 正在更新`);
     } catch (err) {
       rec.status = 'failed';
       rec.error = describeStorageError(err);
       this.render();
-      this.els.storageWarning.hidden = false;
-      this.els.storageWarning.textContent = '存在保存失败的段落：它不会进入整场回听与下载，请在该卡片上重试或弃用。';
+      this.renderStorageWarning();
       this.toast('段落保存失败，未进入整场回听，可在卡片上重试', 'error');
     }
   }
@@ -414,14 +451,15 @@ class RecorderApp {
       });
       rec.status = 'saved';
       rec.savedAt = Date.now();
-      this.els.storageWarning.hidden = true;
       this.render();
-      await this.rebuildMerged();
-      this.toast(`第 ${rec.seq} 段重试保存成功，已加入整场 WAV`);
+      this.renderStorageWarning();
+      this.requestMerge();
+      this.toast(`第 ${rec.seq} 段重试保存成功，已触发含全部已保存段落的整场合成`);
     } catch (err) {
       rec.status = 'failed';
       rec.error = describeStorageError(err);
       this.render();
+      this.renderStorageWarning();
       this.toast('重试仍失败，可再次重试或弃用该段', 'error');
     }
   }
@@ -444,9 +482,7 @@ class RecorderApp {
     }
     rec.wav = null;
     rec.status = 'discarded';
-    if (!this.segments.some((s) => s.status === 'failed')) {
-      this.els.storageWarning.hidden = true;
-    }
+    this.renderStorageWarning();
     this.render();
     this.toast(`已弃用保存失败的第 ${rec.seq} 段`);
   }
@@ -498,51 +534,165 @@ class RecorderApp {
     }
   }
 
-  // ---------------------------------------------------------------- 整场合并
+  // ---------------------------------------------------------------- 保存警示
 
-  async rebuildMerged() {
-    const saved = this.segments
-      .filter((s) => s.status === 'saved' && s.wav)
-      .sort((a, b) => a.seq - b.seq);
-
-    if (this.mergedUrl) {
-      URL.revokeObjectURL(this.mergedUrl);
-      this.mergedUrl = null;
-    }
-    this.mergedBlob = null;
-    const player = this.els.mergedPlayer;
-    const download = this.els.btnDownload;
-
-    if (saved.length === 0) {
-      player.hidden = true;
-      player.removeAttribute('src');
-      player.pause?.();
-      download.hidden = true;
-      download.removeAttribute('href');
-      this.els.mergeInfo.textContent = '';
-      this.renderStats();
+  /** 按当前 failed 段落数量刷新顶部保存警示条（失败段不进整场）。 */
+  renderStorageWarning() {
+    const failed = this.segments.filter((s) => s.status === 'failed');
+    if (failed.length === 0) {
+      this.els.storageWarning.hidden = true;
+      this.els.storageWarning.textContent = '';
       return;
     }
+    const seqs = failed.map((s) => s.seq).join('、');
+    this.els.storageWarning.hidden = false;
+    this.els.storageWarning.textContent =
+      `有 ${failed.length} 个段落保存失败（第 ${seqs} 段）：它们不会进入整场回听与下载，`
+      + '请在对应卡片上「重试保存」或「弃用本段」；其他已保存段落的整场成品仍可使用。';
+  }
 
-    try {
-      const merged = await concatWavBlobs(saved.map((s) => s.wav));
-      this.mergedBlob = merged;
-      this.mergedUrl = URL.createObjectURL(merged);
-      player.src = this.mergedUrl;
-      player.hidden = false;
-      download.href = this.mergedUrl;
-      download.hidden = false;
-      download.setAttribute('download', `口述访谈整场_${timestampStamp()}.wav`);
+  // ---------------------------------------------------------------- 整场合并（代际调度）
 
-      const infos = await Promise.all(saved.map((s) => inspectWavBlob(s.wav)));
-      const totalSec = infos.reduce((acc, i) => acc + i.durationSec, 0);
-      this.els.mergeInfo.textContent =
-        `${saved.length} 段 · 总时长 ${formatDuration(totalSec * 1000)} · ${formatBytes(merged.size)} · 16 kHz 单声道 PCM · 段间无静音`;
-    } catch (err) {
-      this.els.mergeInfo.textContent = `整场 WAV 合并失败：${err?.message || String(err)}`;
+  /** 当前已保存段落（按录制顺序）。快照在发起请求时固定，避免异步期间状态变化串稿。 */
+  savedSegmentsForMerge() {
+    return this.segments
+      .filter((s) => s.status === 'saved' && s.wav)
+      .sort((a, b) => a.seq - b.seq);
+  }
+
+  /**
+   * 发起一次整场合成（立即返回，不阻塞录音/保留/重试）。
+   * 快速连续调用会产生多个代际任务；MergeCoordinator 保证只有最新一代提交，
+   * 旧稿迟到的成功文件或失败报错都不能改动当前成品与状态。
+   */
+  requestMerge() {
+    const saved = this.savedSegmentsForMerge();
+    if (saved.length === 0) {
+      this.renderMergePanel();
+      return null;
     }
-    this.renderStats();
-    this.renderList();
+    return this.merge.request({
+      seqs: saved.map((s) => s.seq),
+      blobs: saved.map((s) => s.wav),
+      segments: saved,
+    });
+  }
+
+  /** 协调器调用的实际合成：格式校验 + PCM 无缝拼接 + 时长统计；外层包自测接缝。 */
+  async runSessionMerge(job) {
+    const { gen, seqs, snapshot } = job;
+    const segments = Array.isArray(snapshot.segments) ? snapshot.segments : [];
+    return mergeControl.run(gen, seqs, async () => {
+      const merged = await concatWavBlobs(snapshot.blobs);
+      const infos = await Promise.all(segments.map((s) => inspectWavBlob(s.wav)));
+      const totalSec = infos.reduce((acc, info) => acc + info.durationSec, 0);
+      return {
+        blob: merged,
+        size: merged.size,
+        totalSec,
+        detail: infos.map((info, i) => ({
+          seq: segments[i]?.seq ?? null,
+          durationSec: info.durationSec,
+        })),
+      };
+    });
+  }
+
+  /**
+   * 新一代成品就绪的唯一提交点：播放器 src、下载 href、段号徽章、统计信息
+   * 在同一回调内一起切换到新版本；新 URL 全部挂载后才释放上一版 URL，
+   * 因此合成期间旧成品的下载链接始终可打开。
+   */
+  commitMergedVersion(version) {
+    const { mergedPlayer: player, btnDownload: download } = this.els;
+    const url = URL.createObjectURL(version.blob);
+    const oldUrl = this.readyUrl;
+
+    player.src = url;
+    player.hidden = false;
+    try {
+      player.load();
+    } catch { /* 赋值 src 后浏览器通常已自动开始加载 */ }
+
+    download.href = url;
+    download.hidden = false;
+    download.setAttribute('download', `口述访谈整场_${timestampStamp(new Date(version.createdAt))}.wav`);
+
+    this.readyUrl = url;
+    this.renderMergePanel();
+
+    if (oldUrl && oldUrl !== url) {
+      // 新引用（播放器 + 下载锚）均已切换，旧 Blob URL 方可释放
+      URL.revokeObjectURL(oldUrl);
+    }
+  }
+
+  /** 渲染整场面板：当前成品段号 + 生成中/更新中/失败/就绪状态与中文提示。 */
+  renderMergePanel() {
+    const els = this.els;
+    const box = els.playerBox;
+    const player = els.mergedPlayer;
+    const download = els.btnDownload;
+
+    const current = this.merge.current;
+    const latestJob = this.merge.jobs.get(this.merge.latestGen);
+    const latestRunning = Boolean(latestJob && latestJob.status === 'running');
+    const error = this.merge.lastError;
+
+    // —— 段号徽章标注的是“当前这份可回听/下载的 WAV”实际包含的段号 ——
+    if (current) {
+      els.mergeSegBadge.hidden = false;
+      els.mergeSegNumbers.textContent = current.seqs.map((n) => String(n)).join('、');
+      els.mergeVersion.textContent = `合成版本 v${current.gen}`;
+      player.hidden = false;
+      download.hidden = false;
+      els.mergeInfo.textContent =
+        `${current.seqs.length} 段 · 总时长 ${formatDuration((current.totalSec ?? 0) * 1000)} · `
+        + `${formatBytes(current.size)} · 16 kHz 单声道 PCM · 段间无静音`;
+    } else {
+      els.mergeSegBadge.hidden = true;
+      els.mergeSegNumbers.textContent = '—';
+      els.mergeVersion.textContent = '';
+      els.mergeInfo.textContent = '';
+      // 首次生成成功前，整场回听与下载暂不可用
+      player.hidden = true;
+      download.hidden = true;
+    }
+
+    els.mergeSpinner.hidden = !latestRunning;
+    els.btnMergeRetry.hidden = !error;
+    els.mergeStatusLine.classList.toggle('is-error', Boolean(error));
+
+    let state;
+    let text;
+    if (!current) {
+      if (error) {
+        state = 'error';
+        text = `首场整场 WAV 合成失败：${error.message}。首次合成成功前，整场回听与下载暂不可用；`
+          + '可点「重新合成整场」重试（已保存的段落都在本机，不会丢失）。';
+      } else if (latestRunning) {
+        state = 'generating';
+        text = `正在首次合成整场 WAV（按录制顺序拼接第 ${latestJob.seqs.join('、')} 段），`
+          + '完成后播放器与下载会自动可用…';
+      } else {
+        state = 'empty';
+        text = '还没有已保存段落：在左侧录制并「保留本段」后，这里会自动按录制顺序合成整场 WAV。';
+      }
+    } else if (error) {
+      state = 'error';
+      text = `整场更新失败：${error.message}。当前可回听/下载的仍是包含第 ${current.seqs.join('、')} 段的 `
+        + `v${current.gen} 成品，不受本次失败影响；可点「重新合成整场」再试。`;
+    } else if (latestRunning) {
+      state = 'updating';
+      text = `正在按最新已保存段落重新合成（新稿将包含第 ${latestJob.seqs.join('、')} 段）。`
+        + `合成期间当前 v${current.gen}（包含第 ${current.seqs.join('、')} 段）仍可正常回听和下载；`
+        + '新版就绪后，播放器、下载链接与段号会一起切换。';
+    } else {
+      state = 'ready';
+      text = `整场 WAV 已是最新（v${current.gen}，包含第 ${current.seqs.join('、')} 段），回听与下载指向同一份文件。`;
+    }
+    box.dataset.mergeState = state;
+    els.mergeStatusText.textContent = text;
   }
 
   renderStats() {
@@ -575,6 +725,7 @@ class RecorderApp {
     this.renderControls();
     this.renderList();
     this.renderStats();
+    this.renderMergePanel();
     this.els.btnClearDiscarded.hidden = !this.segments.some((s) => s.status === 'discarded');
     this.els.emptyList.hidden = this.segments.length > 0;
   }
@@ -809,9 +960,19 @@ class RecorderApp {
         error: s.error ?? null,
         captureStats: s.captureStats ?? null,
       })),
-      merged: this.mergedBlob
-        ? { size: this.mergedBlob.size, hasUrl: Boolean(this.mergedUrl), playerDuration: this.els.mergedPlayer.duration ?? null }
+      // 兼容旧自测：merged 描述“当前已提交成品”
+      merged: this.merge.current
+        ? {
+            gen: this.merge.current.gen,
+            seqs: [...this.merge.current.seqs],
+            size: this.merge.current.size,
+            hasUrl: Boolean(this.readyUrl),
+            playerDuration: this.els.mergedPlayer.duration ?? null,
+          }
         : null,
+      // 代际调度完整视图（任务/状态/统计），供乱序与失败实测断言
+      merge: this.merge.view(),
+      panelState: this.els.playerBox?.dataset.mergeState ?? null,
     };
   }
 }
