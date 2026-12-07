@@ -1,0 +1,11 @@
+{
+  "name": "oral-interview-recorder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "口述访谈分段录音台：Flask 提供页面，录音只存本机浏览器，Docker Compose 启动",
+  "scripts": {
+    "test:wav": "node --test tests/wav.test.mjs",
+    "selftest": "node selftest/e2e.mjs"
+  }
+}

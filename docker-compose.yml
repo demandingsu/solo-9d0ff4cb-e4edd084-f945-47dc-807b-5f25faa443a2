@@ -1,0 +1,18 @@
+services:
+  oral-recorder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: oral-interview-recorder:latest
+    container_name: oral-interview-recorder
+    ports:
+      # 用本机浏览器打开 http://localhost:8000 （localhost 是安全上下文，可用麦克风）
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    # 录音只保存在访员浏览器的 IndexedDB 中，容器不挂载任何数据卷、不接收音频上传

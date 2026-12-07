@@ -1,0 +1,11 @@
+.git
+.gitignore
+selftest
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+*.wav
+selftest/artifacts
+REPORT.md
+README.md

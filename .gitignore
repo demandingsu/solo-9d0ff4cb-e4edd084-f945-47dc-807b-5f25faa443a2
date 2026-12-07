@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node / 自测工具
+node_modules/
+selftest/artifacts/
+
+# 临时与系统文件
+*.log
+.DS_Store

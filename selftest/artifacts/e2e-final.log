@@ -1,0 +1,117 @@
+[e2e] 启动 gunicorn: http://127.0.0.1:8123 (cwd=/workspace)
+[e2e] Chromium=/tmp/pw-browsers/chromium_headless_shell-1148/chrome-linux/headless_shell
+[e2e] LD_LIBRARY_PATH=/tmp/pwlibs/lib/x86_64-linux-gnu:/tmp/pwlibs/usr/lib/x86_64-linux-gnu
+[gunicorn] [2026-12-07 18:42:51 +0000] [2374] [INFO] Starting gunicorn 23.0.0
+[gunicorn] [2026-12-07 18:42:51 +0000] [2374] [INFO] Listening at: http://127.0.0.1:8123 (2374)
+[2026-12-07 18:42:51 +0000] [2374] [INFO] Using worker: gthread
+[gunicorn] [2026-12-07 18:42:51 +0000] [2375] [INFO] Booting worker with pid: 2375
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:51 +0000] "GET /healthz HTTP/1.1" 200 52 "-" "node"
+
+=== 场景 1：弃段后续录 + 旧段晚到数据隔离 ===
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:52 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:52 +0000] "GET /static/js/app.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:52 +0000] "GET /static/css/styles.css HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:52 +0000] "GET /static/js/idb-store.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:52 +0000] "GET /static/js/wav.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:52 +0000] "GET /static/js/recorder.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  页面显示可以开录  :: 可以开录（麦克风权限已授予）
+PASS  能力检测阶段不提前占用麦克风  :: calls=0
+PASS  [场景] 开始按钮在录制前可用 (seq=1)  :: disabled=false
+PASS  第 1 段使用第 1 个麦克风音源（250Hz 标记音）  :: freq=250
+PASS  弃用后开始按钮恢复可用（可接着录）
+PASS  向已弃用的旧段投递晚到音频块被 dead 守卫计数丢弃  :: {"chunkCount":7,"lateChunksAfterStop":1,"rawSamples":0,"contextRate":16000,"targetRate":16000,"capturedMs":0}
+PASS  旧段确实采集到了真实音频块（chunks>0）  :: {"chunkCount":6,"lateChunksAfterStop":0,"rawSamples":24576,"contextRate":16000,"targetRate":16000,"capturedMs":1536}
+PASS  [场景] 开始按钮在录制前可用 (seq=2)  :: disabled=false
+PASS  新段录制中旧段晚到块仍只进入旧段死缓冲  :: late=2
+PASS  晚到数据没有改变当前录制归属  :: live=null
+PASS  整场 WAV 下载成功  :: 口述访谈整场_20261207-184256.wav -> /workspace/selftest/artifacts/s1-kept-seg2.wav
+[s1] 分析: 24576 samples, 1.54s, dominant=1000Hz, maxSilence=20ms
+PASS  导出 WAV 为 16kHz/mono/16bit
+PASS  保留段时长与录制时长相符（约 1.2~2.2s）  :: dur=1.54s
+PASS  保留的第 2 段只含 1000Hz 音源，无第 1 段 250Hz 串音  :: dominant=1000, P1000/P250=833016.2
+PASS  导出 WAV 无异常长静音（仅允许采集启动前缀，回归阈值 120ms）  :: maxSilence=20ms runs=[{"startMs":0,"endMs":20,"lenMs":20}]
+PASS  状态机：seq1=discarded, seq2=saved  :: discarded/saved
+
+=== 场景 2：保存失败不进整场，重试成功 / 失败段可弃用 ===
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:56 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:56 +0000] "GET /static/js/app.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+127.0.0.1 - - [07/Dec/2026:18:42:56 +0000] "GET /static/css/styles.css HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:56 +0000] "GET /static/js/recorder.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:56 +0000] "GET /static/js/wav.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:56 +0000] "GET /static/js/idb-store.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  [场景] 开始按钮在录制前可用 (seq=1)  :: disabled=false
+PASS  保存失败卡片显示中文原因  :: 保存失败（自测故障注入）：可点击“重试保存”恢复。
+PASS  保存失败段落不进整场回听/下载  :: playerHidden=true, dlHidden=true
+PASS  页面显示保存失败警示条
+PASS  重试保存后进入整场且内容为第 1 段 250Hz  :: dom=250, dur=1.02
+PASS  [场景] 开始按钮在录制前可用 (seq=2)  :: disabled=false
+PASS  失败段可在当前页弃用
+PASS  弃用失败段后整场仍只含重试成功的 seq1  :: mergedSize 32812 -> 32812
+PASS  最后一个失败段弃用后警示条消失
+
+=== 场景 3：刷新恢复 + 连续回听 + 刷新前后导出同一份 WAV ===
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:59 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:59 +0000] "GET /static/css/styles.css HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:59 +0000] "GET /static/js/app.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:59 +0000] "GET /static/js/recorder.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:59 +0000] "GET /static/js/wav.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:42:59 +0000] "GET /static/js/idb-store.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  [场景] 开始按钮在录制前可用 (seq=1)  :: disabled=false
+PASS  [场景] 开始按钮在录制前可用 (seq=2)  :: disabled=false
+PASS  刷新前合并 WAV 含两段且时长为两段之和（拼接不补样）  :: wav=2.048s, sumSeg=2.048s, segLens=[1.024,1.024]
+PASS  刷新前播放器时长与合并 WAV 一致  :: player=2.048, wav=2.048
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:02 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:02 +0000] "GET /static/css/styles.css HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:02 +0000] "GET /static/js/app.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:02 +0000] "GET /static/js/recorder.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:02 +0000] "GET /static/js/idb-store.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:02 +0000] "GET /static/js/wav.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  刷新后仅恢复 2 个已保存段落且顺序为 1→2
+PASS  刷新前后下载的是字节相同的同一份 WAV  :: 65580 vs 65580 bytes
+PASS  刷新后 WAV 同时包含第 1 段 250Hz 与第 2 段 1000Hz（两段能量均显著）  :: P250/Ptotal=0.49, P1000/Ptotal=0.51
+PASS  刷新后导出时长 = 刷新恢复各段时长之和，且与刷新前文件等长  :: wav=2.048s, sumRestored=2.048s, before=2.048s, maxSilence=60ms runs=[{"startMs":0,"endMs":60,"lenMs":60},{"startMs":1040,"endMs":1060,"lenMs":20}]
+PASS  拼接顺序正确：前段≈250Hz、后段≈1000Hz  :: median early=250Hz, late=1000Hz
+PASS  整场 audio 元素可连续播放且 currentTime 前进  :: {"currentTime":0.84407,"duration":2.048,"paused":false,"readyState":4}
+[s3] 下载文件名：刷新前=口述访谈整场_20261207-184302.wav，刷新后=口述访谈整场_20261207-184303.wav
+
+=== 场景 4：麦克风不可用/权限拒绝时明确显示不能开录 ===
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/app.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/css/styles.css HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/recorder.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/idb-store.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/wav.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  权限拒绝时开始按钮禁用
+PASS  能力说明给出权限拒绝原因与恢复方法  :: 麦克风权限已被拒绝。请点击地址栏左侧的锁形/调音图标，把麦克风改为“允许”，然后刷新本页。
+
+=== 场景 5：刷新不恢复待确认段与保存失败段 ===
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/css/styles.css HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/app.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/recorder.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/wav.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:04 +0000] "GET /static/js/idb-store.js HTTP/1.1" 200 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  [场景] 开始按钮在录制前可用 (seq=1)  :: disabled=false
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:05 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:05 +0000] "GET /static/css/styles.css HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:05 +0000] "GET /static/js/app.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:05 +0000] "GET /static/js/recorder.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:05 +0000] "GET /static/js/wav.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:05 +0000] "GET /static/js/idb-store.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  未点“保留”的试听段刷新后不恢复  :: segments=0
+PASS  无恢复横幅且显示空列表提示
+PASS  [场景] 开始按钮在录制前可用 (seq=1)  :: disabled=false
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:07 +0000] "GET / HTTP/1.1" 200 5580 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:07 +0000] "GET /static/js/app.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:07 +0000] "GET /static/css/styles.css HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:07 +0000] "GET /static/js/recorder.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:07 +0000] "GET /static/js/idb-store.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+[gunicorn] 127.0.0.1 - - [07/Dec/2026:18:43:07 +0000] "GET /static/js/wav.js HTTP/1.1" 304 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36"
+PASS  保存失败的段落刷新后不恢复（IDB 无记录）  :: segments=0
+PASS  保存失败后刷新不出现恢复横幅
+[gunicorn] [2026-12-07 18:43:08 +0000] [2374] [INFO] Handling signal: term
+
+[e2e] 浏览器/页面错误计数：0
+
+[e2e] 结果：43/43 通过，0 失败
+[e2e] 明细已写入 /workspace/selftest/artifacts/e2e-summary.json

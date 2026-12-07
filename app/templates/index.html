@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>口述访谈分段录音台 · 本机留存</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+  <a class="skip-link" href="#segmentList">跳到片段列表</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+          <path d="M5 10a7 7 0 0 0 14 0"></path>
+          <line x1="12" y1="17" x2="12" y2="22"></line>
+          <line x1="8" y1="22" x2="16" y2="22"></line>
+        </svg>
+      </span>
+      <div>
+        <div class="brand-title">口述访谈分段录音台</div>
+        <div class="brand-sub">分段采集 · 当场剔除闲谈/要求略去的段落 · 留 WAV 给整理员</div>
+      </div>
+    </div>
+    <div id="capBadge" class="cap-badge cap-checking" role="status" aria-live="polite">
+      <span class="cap-dot" aria-hidden="true"></span>
+      <span id="capBadgeText">正在检测录音环境…</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel record-panel" aria-labelledby="recTitle">
+      <h1 id="recTitle" class="panel-title">
+        <span class="title-index">1</span> 分段录制
+      </h1>
+      <p class="panel-desc">
+        每段单独录制。点 <strong>停止并试听</strong> 可先回放再决定保留；
+        点 <strong>停止并弃用</strong> 则当场丢弃，可立即录下一段。
+        所有音频只保存在这台电脑的浏览器里，不上传服务器。
+      </p>
+
+      <div id="capDetail" class="cap-detail" aria-live="polite"></div>
+
+      <div class="rec-stage" id="recStage" data-state="idle">
+        <div class="rec-state-row">
+          <span id="recState" class="rec-state">待机</span>
+          <span id="timer" class="timer" aria-label="本段已录制时长">00:00.0</span>
+        </div>
+        <div class="meter" aria-hidden="true">
+          <div id="meterFill" class="meter-fill"></div>
+        </div>
+
+        <div class="rec-actions">
+          <button id="btnStart" class="btn btn-primary btn-large" type="button">
+            <span class="btn-icon" aria-hidden="true">●</span> 开始录制
+          </button>
+          <button id="btnStopKeep" class="btn btn-stop btn-large" type="button" hidden>
+            <span class="btn-icon" aria-hidden="true">■</span> 停止并试听
+          </button>
+          <button id="btnStopDiscard" class="btn btn-ghost-danger btn-large" type="button" hidden>
+            <span class="btn-icon" aria-hidden="true">✕</span> 停止并弃用
+          </button>
+        </div>
+
+        <div id="recBusy" class="rec-busy" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="recBusyText">正在处理…</span>
+        </div>
+        <div id="recError" class="rec-error" role="alert" hidden></div>
+      </div>
+
+      <div class="workflow-hint">
+        <ol>
+          <li>开始录制一段访谈内容；</li>
+          <li>结束时选择「停止并试听」→ 在右侧卡片试听后「保留本段」，或「弃用本段」；</li>
+          <li>中途闲谈、受访者要求略去的内容，用「停止并弃用」直接剔除；</li>
+          <li>已保存的段落自动按顺序拼成整场 WAV，可连续回听与下载。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="panel session-panel" aria-labelledby="sessionTitle">
+      <h2 id="sessionTitle" class="panel-title">
+        <span class="title-index">2</span> 整场回听与导出
+      </h2>
+
+      <div id="restoreBanner" class="banner banner-restore" hidden></div>
+      <div id="storageWarning" class="banner banner-warn" hidden></div>
+
+      <div class="session-head">
+        <div id="sessionStats" class="session-stats" data-testid="session-stats">尚无已保存片段</div>
+        <button id="btnClearDiscarded" class="btn btn-link" type="button" hidden>清空已弃用记录</button>
+      </div>
+
+      <div class="player-box">
+        <audio id="mergedPlayer" class="merged-player" controls preload="metadata" hidden></audio>
+        <div class="export-row">
+          <a id="btnDownload" class="btn btn-primary" download="口述访谈整场.wav" hidden>
+            <span aria-hidden="true">⬇</span> 下载整场 WAV（与回听同一份）
+          </a>
+          <span id="mergeInfo" class="merge-info"></span>
+        </div>
+      </div>
+
+      <h3 class="list-title">段落列表（按录制顺序）</h3>
+      <ol id="segmentList" class="segment-list" aria-label="段落列表"></ol>
+      <p id="emptyList" class="empty-list">
+        还没有段落。录制并「保留」后，段落会出现在这里；刷新页面也只会恢复这些已保存的段落。
+      </p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>Flask 提供网页 · 音频仅存于本机浏览器 IndexedDB</span>
+    <span class="foot-sep">|</span>
+    <span>整场 WAV 由各段 PCM 首尾相接合成，段间不补静音</span>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- 入口模块会 import 同目录的 wav.js / idb-store.js / recorder.js -->
+  <script type="module" src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
